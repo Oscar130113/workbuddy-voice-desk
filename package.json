@@ -1,0 +1,76 @@
+{
+  "name": "workbuddy-voice-desk",
+  "productName": "VoiceDesk",
+  "version": "0.1.0",
+  "description": "语音办公桌面助手：全局快捷键录音转写、文件拖拽解析、发送前提示词自动优化、WorkBuddy 专家匹配与预填（仅支持 WorkBuddy 国内版与国际版）",
+  "main": "src/main/main.js",
+  "author": "Oscar Huang",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "pack": "electron-builder --mac dir",
+    "dist": "electron-builder --mac"
+  },
+  "dependencies": {
+    "mammoth": "1.13.1",
+    "pdf-parse": "1.1.1",
+    "xlsx": "0.18.5"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "build": {
+    "appId": "com.voicedesk.workbuddy",
+    "productName": "VoiceDesk",
+    "copyright": "Copyright © 2026 Oscar Huang",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "VoiceDesk 需要使用麦克风将您的语音转写为文字。",
+        "NSAppleEventsUsageDescription": "VoiceDesk 需要发送粘贴快捷键，将优化后的提示词预填到 WorkBuddy 输入框。",
+        "LSUIElement": false
+      }
+    },
+    "dmg": {
+      "title": "VoiceDesk ${version}"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Oscar130113/workbuddy-voice-desk.git"
+  },
+  "homepage": "https://github.com/Oscar130113/workbuddy-voice-desk#readme",
+  "bugs": {
+    "url": "https://github.com/Oscar130113/workbuddy-voice-desk/issues"
+  }
+}
