@@ -114,9 +114,10 @@
 
   function setExpanded(next) {
     state.expanded = Boolean(next);
+    // 小窗被快捷键唤出时即为展开工作态；expanded=false 由主进程隐藏窗口
     $('hudBody').hidden = !state.expanded;
-    $('btnToggle').textContent = state.expanded ? '▴' : '▾';
-    $('btnToggle').title = state.expanded ? '收起' : '展开';
+    $('btnToggle').textContent = '✕';
+    $('btnToggle').title = '隐藏小窗';
   }
 
   // ---------------- 渲染 ----------------
@@ -468,13 +469,11 @@
       $('transcriptInput').value = state.transcript;
       setAsrStatus(`本地转写完成（${(durationMs / 1000).toFixed(1)} 秒 · ${res.model || 'whisper'}）`, 'ok');
       state.phase = 'reviewing';
-      // 录音结束后展开悬浮窗，让用户查看底稿与优化稿
-      await window.voicedesk.hudExpand(true);
+      // 小窗在录音开始时已弹出，直接展示底稿与优化稿
       renderAll();
       await runOptimize();
     } else {
       state.phase = 'reviewing';
-      await window.voicedesk.hudExpand(true);
       const code = res && res.code;
       if (code === 'NO_MODEL' || code === 'NO_ENGINE' || code === 'NO_FFMPEG') {
         setAsrStatus('本地语音模型未就绪：' + ((res && res.error) || '请在设置中检查'), 'error');
@@ -581,7 +580,6 @@
   async function addFiles(paths) {
     const valid = (paths || []).filter(Boolean).slice(0, 10);
     if (valid.length === 0) return;
-    await window.voicedesk.hudExpand(true);
     const placeholders = valid.map((p, i) => ({
       id: 'pending_' + Date.now() + '_' + i,
       name: String(p).split('/').pop(),
@@ -904,7 +902,7 @@
     });
 
     $('btnToggle').addEventListener('click', async () => {
-      await window.voicedesk.hudExpand(!state.expanded);
+      await window.voicedesk.hudExpand(false);
     });
     window.voicedesk.onHudExpanded((payload) => {
       setExpanded(payload && payload.expanded);
@@ -1069,7 +1067,7 @@
     }
     await loadCatalog();
     state.phase = 'reviewing';
-    setExpanded(false);
+    setExpanded(true);
     renderAll();
   }
 

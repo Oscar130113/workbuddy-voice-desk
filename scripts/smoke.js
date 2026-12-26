@@ -47,15 +47,11 @@ function assert(cond, msg) {
   console.log('window title:', title);
   assert(/VoiceDesk/.test(title), '标题应为 VoiceDesk');
 
-  // 1) 单窗口 + 默认收起态
+  // 1) 单窗口 + 默认隐藏（按快捷键才弹出）
   const windows = app.windows();
   console.log('windows:', windows.length);
   assert(windows.length === 1, '应只有 1 个右上角悬浮窗');
-  assert(await win.evaluate(() => document.getElementById('hudBody').hidden), '默认应处于收起胶囊态');
-  const collapsedSize = await win.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  console.log('collapsed viewport:', collapsedSize);
-  assert(collapsedSize.width <= 280 && collapsedSize.height <= 80, '收起态应轻量（约 260×56）');
-  await win.screenshot({ path: path.join(SHOT_DIR, 'collapsed.png') });
+  assert(!(await win.evaluate(() => window.voicedesk.hudVisible())), '默认应隐藏，等待快捷键唤出');
 
   // 2) 本地 ASR 探测必须命中 whisper-cli + ffmpeg + ggml 模型
   const asr = await win.evaluate(() => window.voicedesk.asrDetect());
@@ -66,13 +62,14 @@ function assert(cond, msg) {
   console.log('engine badge:', engineBadge);
   assert(/本地 Whisper/.test(engineBadge), '应显示本地 Whisper 徽标');
 
-  // 3) 展开悬浮窗
-  await win.click('#btnToggle');
+  // 3) 按键唤出小窗（等价于全局快捷键唤起的工作态，自动展开，可直接录音/拖文件）
+  await win.evaluate(() => window.voicedesk.hudExpand(true));
   await win.waitForFunction(() => !document.getElementById('hudBody').hidden, null, { timeout: 4000 });
   await win.waitForTimeout(500);
+  assert(await win.evaluate(() => window.voicedesk.hudVisible()), '唤出后小窗应可见');
   const expandedSize = await win.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  console.log('expanded viewport:', expandedSize);
-  assert(expandedSize.width <= 400 && expandedSize.height <= 660, '展开态应紧凑（约 372×620）');
+  console.log('popup viewport:', expandedSize);
+  assert(expandedSize.width <= 400 && expandedSize.height <= 660, '弹出小窗应紧凑（约 372×620）');
 
   // 4) 目标选择器应列出国内版与国际版
   const options = await win.$$eval('#targetSelect option', (els) => els.map((e) => e.textContent));
@@ -164,6 +161,11 @@ function assert(cond, msg) {
   await win.waitForTimeout(400);
   await win.screenshot({ path: path.join(SHOT_DIR, 'main.png') });
   console.log('screenshots saved to:', SHOT_DIR);
+
+  // 12) 点击 ✕ 隐藏回托盘，等待下一次快捷键唤出
+  await win.click('#btnToggle');
+  await win.waitForTimeout(400);
+  assert(!(await win.evaluate(() => window.voicedesk.hudVisible())), '点击隐藏后小窗应回到隐藏态');
 
   console.log('page errors:', errors.length ? errors : 'none');
   assert(errors.length === 0, '不应有渲染进程错误：' + errors.join(' | '));

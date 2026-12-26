@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('voicedesk', {
 
   // 窗口与本地 ASR 探测
   hudExpand: (expanded) => ipcRenderer.invoke('hud:expand', { expanded }),
+  hudVisible: () => ipcRenderer.invoke('hud:visible'),
   asrDetect: () => ipcRenderer.invoke('asr:detect'),
   windowHide: () => ipcRenderer.invoke('window:hide'),
   openUrl: (url) => ipcRenderer.invoke('open:url', url),

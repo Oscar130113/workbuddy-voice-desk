@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, dialog, clipboard, nativeImage, screen, shell, session } = require('electron');
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, dialog, clipboard, nativeImage, screen, shell, session, Notification } = require('electron');
 const path = require('path');
 
 const store = require('./store');
@@ -58,6 +58,25 @@ function setExpanded(next) {
   hudWindow.webContents.send('hud:expanded', { expanded });
 }
 
+function isHudVisible() {
+  return Boolean(hudWindow && !hudWindow.isDestroyed() && hudWindow.isVisible());
+}
+
+// 唤出右上角小窗（默认展开为可直接录音/拖文件的工作态），不抢用户当前焦点
+function showHud() {
+  if (!hudWindow || hudWindow.isDestroyed()) return;
+  if (hudWindow.isMinimized()) hudWindow.restore();
+  setExpanded(true);
+  fitTopRight();
+  hudWindow.showInactive();
+}
+
+// 隐藏回托盘，等待下一次快捷键一键唤出
+function hideHud() {
+  setExpanded(false);
+  if (hudWindow && !hudWindow.isDestroyed() && hudWindow.isVisible()) hudWindow.hide();
+}
+
 function createHud() {
   hudWindow = new BrowserWindow({
     width: COLLAPSED.width,
@@ -87,26 +106,17 @@ function createHud() {
   hudWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   hudWindow.once('ready-to-show', () => {
     fitTopRight();
-    hudWindow.showInactive();
+    // 默认隐藏：按下全局快捷键时才弹出小窗并开始录音
+    if (hudWindow.isVisible()) hudWindow.hide();
   });
   hudWindow.on('move', () => { /* 用户手动拖动不强制回弹 */ });
   hudWindow.on('close', (event) => {
     if (!quitting) {
       event.preventDefault();
-      // 收起而不是关闭，保证快捷键随时可用
-      setExpanded(false);
-      hudWindow.hide();
+      hideHud();
     }
   });
   hudWindow.on('closed', () => { hudWindow = null; });
-}
-
-function showHud(doExpand) {
-  if (!hudWindow || hudWindow.isDestroyed()) return;
-  if (hudWindow.isMinimized()) hudWindow.restore();
-  if (doExpand) setExpanded(true);
-  fitTopRight();
-  hudWindow.showInactive();
 }
 
 function sendToHud(channel, payload) {
@@ -137,7 +147,7 @@ function registerShortcut(accelerator) {
 function startRecordingFlow() {
   if (recording.active) return;
   recording = { active: true, startedAt: Date.now() };
-  showHud(false); // 不抢焦点，原地显示 REC
+  showHud(); // 一键弹出右上角小窗（不抢焦点），随即开始录音；小窗内可直接拖入文件
   sendToHud('recording:start-request', { startedAt: recording.startedAt });
 }
 
@@ -161,10 +171,11 @@ function createTray() {
   }
   if (process.platform === 'darwin') img.setTemplateImage(true);
   tray = new Tray(img);
-  tray.setToolTip('VoiceDesk 语音办公');
+  const accel = store.loadSettings().shortcut || 'Alt+Space';
+  tray.setToolTip(`VoiceDesk · 按 ${accel} 弹出小窗并开始录音`);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '开始 / 停止录音', click: () => toggleRecording() },
-    { label: '展开 / 收起悬浮窗', click: () => { showHud(!expanded); setExpanded(!expanded); } },
+    { label: `开始 / 停止录音（${accel}）`, click: () => toggleRecording() },
+    { label: '显示 / 隐藏小窗', click: () => { isHudVisible() ? hideHud() : showHud(); } },
     { type: 'separator' },
     { label: '退出 VoiceDesk', click: () => { quitting = true; app.quit(); } }
   ]));
@@ -198,11 +209,12 @@ function registerIpc() {
   });
 
   ipcMain.handle('hud:expand', (_event, payload) => {
-    setExpanded(payload && payload.expanded);
-    return { expanded };
+    if (payload && payload.expanded) showHud(); else hideHud();
+    return { expanded, visible: isHudVisible() };
   });
 
   ipcMain.handle('asr:detect', () => detectLocalAsr(app.getPath('userData')));
+  ipcMain.handle('hud:visible', () => isHudVisible());
 
   ipcMain.handle('catalog:refresh', () => {
     refreshCatalog();
@@ -292,7 +304,8 @@ function registerIpc() {
     clipboard.writeText(finalText);
     const res = await prefillToWorkBuddy(target);
     if (res.ok) {
-      setTimeout(() => { if (hudWindow && !hudWindow.isDestroyed()) setExpanded(false); }, 500);
+      // 预填成功后自动隐藏小窗，回到「按键唤出」的零打扰状态
+      setTimeout(() => hideHud(), 600);
     }
     return res;
   });
@@ -300,7 +313,7 @@ function registerIpc() {
   ipcMain.handle('drafts:list', () => store.listDrafts());
   ipcMain.handle('drafts:save', (_event, draft) => store.saveDraft(draft));
   ipcMain.handle('drafts:delete', (_event, id) => store.deleteDraft(id));
-  ipcMain.handle('window:hide', () => { if (hudWindow) hudWindow.hide(); });
+  ipcMain.handle('window:hide', () => hideHud());
   ipcMain.handle('open:url', (_event, url) => {
     if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
   });
@@ -322,7 +335,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => showHud(true));
+  app.on('second-instance', () => showHud());
   app.whenReady().then(() => {
     refreshCatalog();
     if (process.platform === 'darwin' && app.dock) {
@@ -335,9 +348,17 @@ if (!gotLock) {
     createHud();
     createTray();
     registerShortcut(store.loadSettings().shortcut);
+    // 首次提示快捷键用法（无感通知，仅一次）
+    try {
+      if (Notification.isSupported() && !store.loadSettings().tipShown) {
+        const s = store.loadSettings();
+        new Notification({ title: 'VoiceDesk 已就绪', body: `按 ${s.shortcut} 弹出右上角小窗并开始录音，可直接拖入文件` }).show();
+        store.saveSettings({ tipShown: true });
+      }
+    } catch (_) { /* ignore */ }
   });
 
-  app.on('activate', () => showHud(true));
+  app.on('activate', () => showHud());
   app.on('window-all-closed', () => { /* 托盘常驻 */ });
   app.on('before-quit', () => { quitting = true; });
   app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (_) { /* ignore */ } });
