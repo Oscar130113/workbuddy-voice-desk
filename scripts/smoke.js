@@ -53,6 +53,12 @@ function assert(cond, msg) {
   assert(windows.length === 1, '应只有 1 个右上角悬浮窗');
   assert(!(await win.evaluate(() => window.voicedesk.hudVisible())), '默认应隐藏，等待快捷键唤出');
 
+  // 1.5) 快捷键默认应为不易被输入法吞掉的 Control+Alt+Space，且真实注册成功
+  const diag = await win.evaluate(() => window.voicedesk.shortcutDiagnose());
+  console.log('shortcut diagnose:', diag);
+  assert(diag.accelerator === 'Control+Alt+Space', '默认快捷键应为 Control+Alt+Space');
+  assert(diag.ok && diag.registered, '默认快捷键应真实注册成功');
+
   // 2) 本地 ASR 探测必须命中 whisper-cli + ffmpeg + ggml 模型
   const asr = await win.evaluate(() => window.voicedesk.asrDetect());
   console.log('local ASR:', { available: asr.available, models: (asr.models || []).map((m) => m.name) });
@@ -155,6 +161,13 @@ function assert(cond, msg) {
   assert(/WorkBuddy 国内版/.test(targetInfo) && /WorkBuddy 国际版/.test(targetInfo), '设置里应展示两个 WorkBuddy 版本');
   await win.click('#btnCancelSettings');
   await win.waitForFunction(() => document.getElementById('settingsSheet').hidden, null, { timeout: 3000 });
+
+  // 11.5) 改键后应真实重新注册（并恢复默认，避免污染用户配置）
+  await win.evaluate(() => window.voicedesk.settingsSet({ settings: { shortcut: 'Control+Alt+M' } }));
+  const diag2 = await win.evaluate(() => window.voicedesk.shortcutDiagnose());
+  console.log('shortcut after change:', diag2);
+  assert(diag2.accelerator === 'Control+Alt+M' && diag2.ok && diag2.registered, '自定义组合键应能真实注册生效');
+  await win.evaluate(() => window.voicedesk.settingsSet({ settings: { shortcut: 'Control+Alt+Space' } }));
 
   // 截图（README 用）：展开态主视图
   await win.evaluate(() => { document.querySelector('.hud-body').scrollTop = 0; });

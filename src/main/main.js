@@ -20,7 +20,7 @@ let hudWindow = null;
 let tray = null;
 let quitting = false;
 let expanded = false;
-let shortcutStatus = { ok: false, accelerator: '', error: '' };
+let shortcutStatus = { ok: false, accelerator: '', error: '', triggeredAt: 0, triggerCount: 0 };
 let recording = { active: false, startedAt: 0 };
 let catalog = { experts: [], source: 'local', scannedAt: 0 };
 
@@ -106,8 +106,7 @@ function createHud() {
   hudWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   hudWindow.once('ready-to-show', () => {
     fitTopRight();
-    // 默认隐藏：按下全局快捷键时才弹出小窗并开始录音
-    if (hudWindow.isVisible()) hudWindow.hide();
+    // show:false 已保证初始隐藏，不要在此再 hide（避免误把首次唤出的窗口隐藏）
   });
   hudWindow.on('move', () => { /* 用户手动拖动不强制回弹 */ });
   hudWindow.on('close', (event) => {
@@ -129,19 +128,36 @@ function sendToHud(channel, payload) {
 
 function registerShortcut(accelerator) {
   try { globalShortcut.unregisterAll(); } catch (_) { /* ignore */ }
+  const prev = { triggeredAt: shortcutStatus.triggeredAt, triggerCount: shortcutStatus.triggerCount };
   if (!accelerator) {
-    shortcutStatus = { ok: false, accelerator: '', error: '未设置快捷键' };
+    shortcutStatus = Object.assign({ ok: false, accelerator: '', error: '未设置快捷键' }, prev);
+    refreshTray();
     return shortcutStatus;
   }
   try {
-    const ok = globalShortcut.register(accelerator, () => { toggleRecording(); });
-    shortcutStatus = ok
+    const ok = globalShortcut.register(accelerator, () => {
+      shortcutStatus.triggeredAt = Date.now();
+      shortcutStatus.triggerCount += 1;
+      toggleRecording();
+    });
+    shortcutStatus = Object.assign(ok
       ? { ok: true, accelerator, error: '' }
-      : { ok: false, accelerator, error: `快捷键 ${accelerator} 注册失败，可能已被其他应用占用，请更换` };
+      : { ok: false, accelerator, error: `快捷键 ${accelerator} 注册失败，可能已被其他应用占用，请更换` }, prev);
+    if (!ok) {
+      notify('快捷键被占用', `${accelerator} 注册失败，点菜单栏图标 →「设置快捷键」更换`);
+    }
   } catch (err) {
-    shortcutStatus = { ok: false, accelerator, error: '快捷键格式无效：' + (err && err.message ? err.message : String(err)) };
+    shortcutStatus = Object.assign({ ok: false, accelerator, error: '快捷键格式无效：' + (err && err.message ? err.message : String(err)) }, prev);
+    notify('快捷键格式无效', `${accelerator} 无法注册，请点菜单栏图标更换`);
   }
+  refreshTray();
   return shortcutStatus;
+}
+
+function notify(title, body) {
+  try {
+    if (Notification.isSupported()) new Notification({ title, body }).show();
+  } catch (_) { /* ignore */ }
 }
 
 function startRecordingFlow() {
@@ -163,6 +179,23 @@ function toggleRecording() {
 
 // ---------------- 托盘 ----------------
 
+function refreshTray() {
+  if (!tray) return;
+  const accel = shortcutStatus.accelerator || store.loadSettings().shortcut;
+  const statusLine = shortcutStatus.ok
+    ? `快捷键 ${accel} · 已生效`
+    : `⚠ 快捷键 ${accel || '未设置'} 未生效，点下方更换`;
+  tray.setToolTip(`VoiceDesk · 按 ${accel} 弹出小窗并开始录音`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: statusLine, enabled: false },
+    { label: '开始 / 停止录音', click: () => toggleRecording() },
+    { label: '显示 / 隐藏小窗', click: () => { isHudVisible() ? hideHud() : showHud(); } },
+    { label: '设置快捷键…', click: () => { showHud(); sendToHud('settings:open-request', {}); } },
+    { type: 'separator' },
+    { label: '退出 VoiceDesk', click: () => { quitting = true; app.quit(); } }
+  ]));
+}
+
 function createTray() {
   const iconPath = path.join(__dirname, '..', '..', 'assets', 'trayTemplate.png');
   let img = nativeImage.createFromPath(iconPath);
@@ -171,14 +204,8 @@ function createTray() {
   }
   if (process.platform === 'darwin') img.setTemplateImage(true);
   tray = new Tray(img);
-  const accel = store.loadSettings().shortcut || 'Alt+Space';
-  tray.setToolTip(`VoiceDesk · 按 ${accel} 弹出小窗并开始录音`);
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: `开始 / 停止录音（${accel}）`, click: () => toggleRecording() },
-    { label: '显示 / 隐藏小窗', click: () => { isHudVisible() ? hideHud() : showHud(); } },
-    { type: 'separator' },
-    { label: '退出 VoiceDesk', click: () => { quitting = true; app.quit(); } }
-  ]));
+  tray.on('click', () => { isHudVisible() ? hideHud() : showHud(); });
+  refreshTray();
 }
 
 // ---------------- IPC ----------------
@@ -211,6 +238,14 @@ function registerIpc() {
   ipcMain.handle('hud:expand', (_event, payload) => {
     if (payload && payload.expanded) showHud(); else hideHud();
     return { expanded, visible: isHudVisible() };
+  });
+
+  // 诊断快捷键是否真正注册成功（用于设置页反馈与排障）
+  ipcMain.handle('shortcut:diagnose', () => {
+    const accel = shortcutStatus.accelerator;
+    let registered = false;
+    try { registered = Boolean(accel && globalShortcut.isRegistered(accel)); } catch (_) { /* ignore */ }
+    return Object.assign({}, shortcutStatus, { registered });
   });
 
   ipcMain.handle('asr:detect', () => detectLocalAsr(app.getPath('userData')));

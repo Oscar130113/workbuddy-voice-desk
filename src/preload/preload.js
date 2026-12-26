@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('voicedesk', {
   // 窗口与本地 ASR 探测
   hudExpand: (expanded) => ipcRenderer.invoke('hud:expand', { expanded }),
   hudVisible: () => ipcRenderer.invoke('hud:visible'),
+  shortcutDiagnose: () => ipcRenderer.invoke('shortcut:diagnose'),
   asrDetect: () => ipcRenderer.invoke('asr:detect'),
   windowHide: () => ipcRenderer.invoke('window:hide'),
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
@@ -52,6 +53,7 @@ contextBridge.exposeInMainWorld('voicedesk', {
   onRecordingStop: subscribe('recording:stop-request'),
   onRecordingError: subscribe('recording:error'),
   onHudExpanded: subscribe('hud:expanded'),
+  onSettingsOpen: subscribe('settings:open-request'),
 
   // 渲染进程 → 主进程事件
   notifyRecordingStarted: (payload) => ipcRenderer.send('recording:started', payload),

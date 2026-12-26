@@ -800,7 +800,7 @@
     } catch (_) { /* ignore */ }
   }
 
-  function openSettings() {
+  async function openSettings() {
     const s = state.settings || {};
     const ai = s.ai || {};
     const la = s.localAsr || {};
@@ -825,8 +825,16 @@
     $('modelHint').className = 'hint' + (info.available && models.length > 0 ? '' : ' err');
 
     const sh = $('shortcutHint');
-    sh.textContent = state.shortcutStatus.ok ? `当前已生效：${fmtShortcut(state.shortcutStatus.accelerator)}` : (state.shortcutStatus.error || '');
-    sh.className = 'hint' + (state.shortcutStatus.ok ? '' : ' err');
+    let diag = null;
+    try { diag = await window.voicedesk.shortcutDiagnose(); } catch (_) { /* ignore */ }
+    const status = diag || state.shortcutStatus;
+    if (status && status.ok && status.registered !== false) {
+      sh.textContent = `已生效：${fmtShortcut(status.accelerator)}（已触发 ${status.triggerCount || 0} 次）`;
+      sh.className = 'hint';
+    } else {
+      sh.textContent = (status && status.error) || '快捷键未生效，请点击上方输入框重新录制一个组合键';
+      sh.className = 'hint err';
+    }
     $('keyState').textContent = state.hasApiKey ? 'API Key 已保存（系统钥匙串加密，不回显）' : '尚未设置（不影响本地语音转写与模板优化）';
     $('targetInfo').innerHTML = state.targets.map((t) => `<div class="target-line ${t.installed ? '' : 'missing'}"><span class="dot"></span><span>${esc(t.label)}</span><span class="ver">${t.installed ? '已安装 v' + esc(t.version || '?') + ' · ' + esc(t.bundleId) : '未检测到'}</span></div>`).join('');
     $('settingsSheet').hidden = false;
@@ -838,30 +846,38 @@
 
   function captureShortcut(e) {
     e.preventDefault();
-    const k = e.key;
-    if (['Meta', 'Control', 'Alt', 'Shift', 'CapsLock', 'Dead'].includes(k)) return;
-    if (!e.metaKey && !e.ctrlKey && !e.altKey) {
-      const sh = $('shortcutHint');
-      sh.textContent = '请包含至少一个修饰键（⌘ / ⌃ / ⌥）';
-      sh.className = 'hint err';
-      return;
-    }
+    const code = e.code || '';
+    // 只按下修饰键时继续等待
+    if (/^(Meta|Control|Alt|Shift)(Left|Right)?$/.test(code) || code === 'CapsLock' || e.key === 'Dead') return;
     const parts = [];
     if (e.metaKey) parts.push('Command');
     if (e.ctrlKey) parts.push('Control');
     if (e.altKey) parts.push('Alt');
     if (e.shiftKey) parts.push('Shift');
-    let key = k;
-    if (key === ' ') key = 'Space';
-    else if (key === 'ArrowUp') key = 'Up';
-    else if (key === 'ArrowDown') key = 'Down';
-    else if (key === 'ArrowLeft') key = 'Left';
-    else if (key === 'ArrowRight') key = 'Right';
-    else if (key.length === 1) key = key.toUpperCase();
+    // 用物理键位 e.code，避免 macOS 按住 ⌥ 时 e.key 变成 ®/¥ 等特殊字符
+    let key = '';
+    if (code === 'Space') key = 'Space';
+    else if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+    else if (/^Digit\d$/.test(code)) key = code.slice(5);
+    else if (/^F\d{1,2}$/.test(code)) key = code;
+    else if (/^Arrow(Up|Down|Left|Right)$/.test(code)) key = code.slice(5);
+    else if (code === 'Enter' || code === 'NumpadEnter') key = 'Return';
+    else if (code === 'Escape') key = 'Escape';
+    else if (code === 'Tab') key = 'Tab';
+    else if (code === 'Backspace') key = 'Backspace';
+    else if (code === 'Delete') key = 'Delete';
+    else if (e.key && e.key.length === 1) key = e.key.toUpperCase();
+    const isFunctionKey = /^F\d{1,2}$/.test(key);
+    if (!key || (!parts.length && !isFunctionKey)) {
+      const sh = $('shortcutHint');
+      sh.textContent = '请包含至少一个修饰键（⌘ / ⌃ / ⌥），或单独使用 F1–F12';
+      sh.className = 'hint err';
+      return;
+    }
     parts.push(key);
     $('inputShortcut').value = parts.join('+');
     const sh = $('shortcutHint');
-    sh.textContent = '已录入，保存后生效（如与系统或其他应用冲突会提示）';
+    sh.textContent = `已录入 ${parts.join('+')}，保存后生效（如被占用会提示更换）`;
     sh.className = 'hint';
   }
 
@@ -869,7 +885,7 @@
     const chosenModel = $('inputModel').value.trim();
     const customPath = $('inputModelPath').value.trim();
     const patch = {
-      shortcut: ($('inputShortcut').value || '').trim() || (state.settings && state.settings.shortcut) || 'Alt+Space',
+      shortcut: ($('inputShortcut').value || '').trim() || (state.settings && state.settings.shortcut) || 'Control+Alt+Space',
       localAsr: {
         modelPath: customPath || chosenModel,
         lang: (state.settings && state.settings.localAsr && state.settings.localAsr.lang) || 'zh'
@@ -887,10 +903,17 @@
     if (state.clearKeyFlag) payload.clearApiKey = true;
     const info = await window.voicedesk.settingsSet(payload);
     applyInfo(info);
-    closeSettings();
     renderAll();
-    if (info.shortcutStatus && info.shortcutStatus.ok) toast('设置已保存');
-    else toast('设置已保存，但' + ((info.shortcutStatus && info.shortcutStatus.error) || '快捷键未生效'));
+    if (info.shortcutStatus && info.shortcutStatus.ok) {
+      closeSettings();
+      toast('设置已保存，快捷键 ' + fmtShortcut(info.shortcutStatus.accelerator) + ' 已生效');
+    } else {
+      // 快捷键注册失败：保持设置层打开，让用户立刻重录
+      const sh = $('shortcutHint');
+      sh.textContent = (info.shortcutStatus && info.shortcutStatus.error) || '快捷键未生效，请重新录制';
+      sh.className = 'hint err';
+      toast('快捷键未生效，请换一个组合键', 4200);
+    }
     if (state.transcript.trim() && state.optimized && !state.manualEdited) runOptimize();
   }
 
@@ -907,6 +930,7 @@
     window.voicedesk.onHudExpanded((payload) => {
       setExpanded(payload && payload.expanded);
     });
+    window.voicedesk.onSettingsOpen(() => { openSettings(); });
 
     window.voicedesk.onRecordingStart(() => { startRecording(); });
     window.voicedesk.onRecordingStop(() => { stopRecording(); });

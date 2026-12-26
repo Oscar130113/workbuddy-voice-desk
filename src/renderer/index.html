@@ -20,7 +20,7 @@
       </button>
       <div class="hud-meta">
         <div class="hud-title" id="hudTitle">语音办公</div>
-        <div class="hud-sub" id="hudSub"><kbd id="shortcutLabel">⌥ Space</kbd> 弹出并录音 · 可拖文件</div>
+        <div class="hud-sub" id="hudSub"><kbd id="shortcutLabel">⌃ ⌥ Space</kbd> 弹出并录音 · 可拖文件</div>
       </div>
       <div class="hud-right">
         <span class="rec-pill" id="recPill" hidden><span class="rec-dot"></span><span id="recordTimer">00:00</span></span>
@@ -81,9 +81,10 @@
     <div class="sheet-head"><strong>设置</strong><button class="mini-btn" id="btnCloseSettings" aria-label="关闭">✕</button></div>
     <div class="sheet-body">
       <div class="form-row">
-        <label>全局快捷键</label>
-        <input id="inputShortcut" readonly placeholder="点击后按下组合键（需含修饰键）" />
+        <label>全局快捷键（点击输入框后按下组合键）</label>
+        <input id="inputShortcut" readonly placeholder="点击后按下组合键（需含 ⌘ / ⌃ / ⌥）" />
         <div class="hint" id="shortcutHint"></div>
+        <div class="hint">提示：单独的 ⌥ Space 在中文输入法下可能被吞掉，建议用 ⌃⌥Space 等含 Ctrl 的组合；改键后若没反应，点菜单栏图标 →「设置快捷键」可随时重设。</div>
       </div>
       <div class="form-row">
         <label>本地语音模型（whisper.cpp）</label>

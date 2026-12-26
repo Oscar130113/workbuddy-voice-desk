@@ -10,7 +10,7 @@ const path = require('path');
 const { app, safeStorage } = require('electron');
 
 const DEFAULT_SETTINGS = {
-  shortcut: 'Alt+Space',
+  shortcut: 'Control+Alt+Space',
   targetId: 'workbuddy_cn',
   localAsr: {
     modelPath: '',
@@ -57,8 +57,15 @@ function loadSettings() {
   const saved = readJson('settings.json', {});
   const ai = Object.assign({}, DEFAULT_SETTINGS.ai, (saved && saved.ai) || {});
   const localAsr = Object.assign({}, DEFAULT_SETTINGS.localAsr, (saved && saved.localAsr) || {});
+  // 旧默认 Alt+Space 在 macOS 中文输入法下会被吞掉，仅首次自动迁移一次
+  let shortcut = saved.shortcut || DEFAULT_SETTINGS.shortcut;
+  if (saved.shortcut === 'Alt+Space' && !saved.shortcutMigrated) {
+    shortcut = DEFAULT_SETTINGS.shortcut;
+    try { writeJson('settings.json', Object.assign({}, saved, { shortcut, shortcutMigrated: true })); } catch (_) { /* ignore */ }
+  }
   return {
-    shortcut: saved.shortcut || DEFAULT_SETTINGS.shortcut,
+    shortcut,
+    shortcutMigrated: Boolean(saved.shortcutMigrated || (saved.shortcut === 'Alt+Space')),
     targetId: saved.targetId || DEFAULT_SETTINGS.targetId,
     localAsr,
     ai,
@@ -69,6 +76,7 @@ function loadSettings() {
 function saveSettings(patch) {
   const cur = loadSettings();
   const next = Object.assign({}, cur, patch, {
+    shortcutMigrated: true,
     localAsr: Object.assign({}, cur.localAsr, (patch && patch.localAsr) || {}),
     ai: Object.assign({}, cur.ai, (patch && patch.ai) || {})
   });
