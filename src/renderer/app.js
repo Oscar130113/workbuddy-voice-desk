@@ -20,9 +20,11 @@
 
   const state = {
     phase: 'idle', // idle | recording | transcribing | optimizing | reviewing | dispatching
+    expanded: false,
     targets: [],
     targetId: '',
     settings: null,
+    localAsr: null,
     hasApiKey: false,
     shortcutStatus: { ok: false, accelerator: '', error: '' },
     catalog: [],
@@ -38,7 +40,6 @@
     expertScore: null,
     expertReason: '',
     files: [],
-    drafts: [],
     draftId: null,
     draftCreatedAt: 0,
     dlp: [],
@@ -77,16 +78,6 @@
     return (n / 1024 / 1024).toFixed(1) + ' MB';
   }
 
-  function fmtClock(ts) {
-    const d = new Date(ts);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  }
-
-  function fmtDateTime(ts) {
-    const d = new Date(ts);
-    return `${d.getMonth() + 1}-${d.getDate()} ${fmtClock(ts)}`;
-  }
-
   function fmtDuration(ms) {
     const total = Math.max(0, Math.floor(ms / 1000));
     return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
@@ -121,13 +112,32 @@
     return state.files.filter((f) => f.status === 'parsed' || f.status === 'metadata_only');
   }
 
+  function setExpanded(next) {
+    state.expanded = Boolean(next);
+    $('hudBody').hidden = !state.expanded;
+    $('btnToggle').textContent = state.expanded ? '▴' : '▾';
+    $('btnToggle').title = state.expanded ? '收起' : '展开';
+  }
+
   // ---------------- 渲染 ----------------
+
+  function renderEngineBadge() {
+    const el = $('engineBadge');
+    const info = state.localAsr;
+    const ok = Boolean(info && info.available && info.defaultModel);
+    el.textContent = ok ? '本地 Whisper' : '本地模型未就绪';
+    el.className = 'engine-badge' + (ok ? '' : ' warn');
+    el.title = ok
+      ? `离线转写 · ${info.models.map((m) => m.name).join(', ')}`
+      : '未检测到 whisper-cli / ffmpeg / ggml 模型，请在设置中检查';
+  }
 
   function renderTargetSelect() {
     const sel = $('targetSelect');
     sel.innerHTML = state.targets.map((t) => {
-      const suffix = t.installed ? `已安装 v${t.version || '?'}` : '未检测到';
-      return `<option value="${esc(t.id)}">${esc(t.label)}（${esc(suffix)}）</option>`;
+      const short = String(t.label || '').replace(/^WorkBuddy\s*/, '');
+      const suffix = t.installed ? `v${t.version || '?'}` : '未安装';
+      return `<option value="${esc(t.id)}">${esc(short)} · ${esc(suffix)}</option>`;
     }).join('');
     sel.value = state.targetId;
     const dot = $('targetDot');
@@ -139,44 +149,39 @@
   function renderShortcutLabels() {
     const label = fmtShortcut(state.settings ? state.settings.shortcut : 'Alt+Space');
     $('shortcutLabel').textContent = label;
-    $('shortcutLabel2').textContent = label;
   }
 
   function renderRecord() {
     const btn = $('btnRecord');
-    const title = $('recordTitle');
-    const indicator = $('recIndicator');
+    const title = $('hudTitle');
+    const pill = $('recPill');
     const timer = $('recordTimer');
     btn.classList.toggle('recording', state.phase === 'recording');
     btn.disabled = state.phase === 'transcribing' || state.phase === 'dispatching';
-    indicator.hidden = state.phase !== 'recording';
+    pill.hidden = state.phase !== 'recording';
     if (state.phase === 'recording') {
-      title.textContent = '正在录音…再按一次快捷键停止';
+      title.textContent = '正在录音…';
     } else if (state.phase === 'transcribing') {
-      title.textContent = '正在转写语音…';
+      title.textContent = '本地转写中…';
     } else if (state.phase === 'optimizing') {
-      title.textContent = '正在优化提示词…';
+      title.textContent = '优化提示词…';
     } else if (state.phase === 'dispatching') {
-      title.textContent = '正在预填到 WorkBuddy…';
+      title.textContent = '预填中…';
     } else {
-      title.textContent = '按下快捷键，随时开口说';
+      title.textContent = '语音办公';
     }
-    if (state.phase !== 'recording') {
-      timer.textContent = fmtDuration(0);
-    }
+    if (state.phase !== 'recording') timer.textContent = fmtDuration(0);
   }
 
   function renderTranscript() {
-    const meta = $('transcriptMeta');
-    meta.textContent = state.transcript ? `${state.transcript.length} 字 · 可直接编辑` : '可直接编辑，或手动输入文字';
-    $('rawLen').textContent = `${state.transcript.length} 字`;
-    const rawView = $('rawView');
-    rawView.textContent = state.transcript || '—';
+    const meta = $('asrStatus');
+    if (!state.transcript && !state.optimization) {
+      if (!meta.textContent) meta.textContent = '可直接编辑';
+    }
   }
 
   function renderOptimize() {
     const badge = $('optimizeBadge');
-    const optState = $('optState');
     const optInput = $('optimizedInput');
     const opt = state.optimization;
 
@@ -187,20 +192,15 @@
       badge.textContent = 'AI 优化';
       badge.className = 'badge ai';
     } else if (opt && opt.mode === 'template') {
-      badge.textContent = '模板优化（安全兜底）';
+      badge.textContent = '模板优化';
       badge.className = 'badge template';
     } else {
       badge.textContent = '等待输入';
       badge.className = 'badge';
     }
 
-    if (state.manualEdited) optState.textContent = '已人工编辑 · 不再自动覆盖';
-    else if (opt && opt.mode === 'llm') optState.textContent = 'AI 生成';
-    else if (opt && opt.mode === 'template') optState.textContent = '本地模板生成';
-
     if (optInput.value !== state.optimized) optInput.value = state.optimized;
 
-    // 变化标签
     const tagsEl = $('changeTags');
     const tags = [];
     if (opt && Array.isArray(opt.change_tags)) {
@@ -209,12 +209,11 @@
     if (state.manualEdited) tags.push('<span class="tag-chip" style="background:#e0f2fe;color:#075985">已人工编辑</span>');
     tagsEl.innerHTML = tags.join('');
 
-    // 假设
     const asEl = $('assumptions');
     if (opt && Array.isArray(opt.assumptions_for_review) && opt.assumptions_for_review.length > 0) {
       asEl.innerHTML = `<div class="assumptions-title">AI 补充的假设（请核对）</div><ul>${opt.assumptions_for_review.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`;
     } else if (opt && opt.mode === 'template' && opt.fallbackReason) {
-      asEl.innerHTML = `<div class="assumptions-title">兜底原因</div><div style="font-size:12px;color:var(--text-2)">${esc(opt.fallbackReason)}</div>`;
+      asEl.innerHTML = `<div class="assumptions-title">兜底原因</div><div style="font-size:10.5px;color:var(--text-2)">${esc(opt.fallbackReason)}</div>`;
     } else {
       asEl.innerHTML = '';
     }
@@ -306,7 +305,7 @@
       </button>`).join('');
       area.innerHTML = `<div class="expert-empty">未自动绑定专家（最高匹配度 ${Number(match.topScore || 0).toFixed(2)} 低于 0.80 阈值）。可点击候选手动选择，或保持通用助手：</div><div class="cand-list">${cands}</div>`;
     } else if (match) {
-      area.innerHTML = `<div class="expert-empty">未找到匹配度足够的专家（最高 ${Number(match.topScore || 0).toFixed(2)}），将按通用助手处理。也可以在右上角手动选择专家。</div>`;
+      area.innerHTML = `<div class="expert-empty">未找到匹配度足够的专家（最高 ${Number(match.topScore || 0).toFixed(2)}），将按通用助手处理。也可以下拉手动选择专家。</div>`;
     } else {
       area.innerHTML = '<div class="expert-empty">说话或输入底稿后，会自动从本机 WorkBuddy 专家目录中匹配推荐。</div>';
     }
@@ -323,28 +322,15 @@
   }
 
   function renderDispatch() {
-    const info = $('dispatchInfo');
     const btn = $('btnDispatch');
     const banner = $('resultBanner');
     const target = currentTarget();
-    const targetLabel = target ? target.label : 'WorkBuddy';
-
-    if (!state.transcript.trim() && !state.optimized.trim()) {
-      info.innerHTML = `完成录音并生成优化稿后，可预填到 <strong>${esc(targetLabel)}</strong>。`;
-    } else {
-      const parts = [];
-      parts.push(`目标：<strong>${esc(targetLabel)}</strong>${target && target.installed ? `（已安装 v${esc(target.version || '?')}）` : '（<span style="color:#be123c">未检测到，无法预填</span>）'}`);
-      parts.push(`优化稿 ${state.optimized.length} 字`);
-      parts.push(state.expert ? `推荐专家：${esc(state.expert.displayName)}（需在 WorkBuddy 内手动选择）` : '未绑定专家（通用助手）');
-      const pf = parsedFiles();
-      if (pf.length > 0) parts.push(`上下文文件 ${pf.length} 个`);
-      if (state.manualEdited) parts.push('已人工编辑');
-      info.innerHTML = parts.join(' · ') + (state.stale ? ' · <span style="color:var(--warn)">优化稿已过期，请重新优化</span>' : '');
-    }
+    const label = target ? target.label : 'WorkBuddy';
 
     const busy = state.phase === 'dispatching';
     btn.disabled = !canDispatch();
-    btn.textContent = busy ? '正在预填…' : `预填到 ${target ? target.label : 'WorkBuddy'}（需手动发送）`;
+    btn.textContent = busy ? '正在预填…' : `预填到 ${label}（需手动发送）`;
+    btn.title = target && target.installed ? '' : '未检测到该版本 WorkBuddy，无法预填';
 
     if (state.lastResult && (state.optimized || state.transcript)) {
       const r = state.lastResult;
@@ -367,29 +353,8 @@
     );
   }
 
-  function renderDrafts() {
-    const list = $('draftList');
-    $('draftCount').textContent = state.drafts.length ? `${state.drafts.length} 条` : '';
-    if (state.drafts.length === 0) {
-      list.innerHTML = '<div class="draft-empty">暂无草稿。完成一次优化后会自动保存。</div>';
-      return;
-    }
-    list.innerHTML = state.drafts.map((d) => {
-      const snippet = (d.transcript || d.optimized || '（空）').replace(/\s+/g, ' ').slice(0, 46);
-      const meta = [];
-      meta.push(fmtDateTime(d.updatedAt || d.createdAt || Date.now()));
-      if (d.expert && d.expert.displayName) meta.push(d.expert.displayName);
-      if (d.optimization) meta.push(d.optimization.mode === 'llm' ? 'AI' : '模板');
-      if (d.lastResult && d.lastResult.ok) meta.push('已预填');
-      return `<div class="draft-item ${d.id === state.draftId ? 'active' : ''}" data-draft-id="${esc(d.id)}">
-        <div class="draft-top"><span>${esc(meta[0] || '')}</span><button class="draft-del" data-del-draft="${esc(d.id)}" title="删除草稿" aria-label="删除草稿">✕</button></div>
-        <div class="draft-snippet">${esc(snippet)}</div>
-        <div class="draft-meta">${esc(meta.slice(1).join(' · '))}</div>
-      </div>`;
-    }).join('');
-  }
-
   function renderAll() {
+    renderEngineBadge();
     renderTargetSelect();
     renderShortcutLabels();
     renderRecord();
@@ -398,7 +363,6 @@
     renderOptimize();
     renderExpert();
     renderDispatch();
-    renderDrafts();
   }
 
   // ---------------- 录音 ----------------
@@ -479,14 +443,14 @@
     if (blob.size < 800) {
       window.voicedesk.notifyRecordingCancelled();
       state.phase = 'reviewing';
-      setAsrStatus('没有录到有效声音，请重试');
+      setAsrStatus('没有录到有效声音，请重试', 'error');
       renderAll();
       return;
     }
 
     const durationMs = Date.now() - state.recordStartedAt;
     state.phase = 'transcribing';
-    setAsrStatus('正在转写…');
+    setAsrStatus('本地转写中… 请稍候');
     renderRecord();
     renderOptimize();
 
@@ -502,14 +466,18 @@
       const text = String(res.text || '').trim();
       state.transcript = state.transcript.trim() ? state.transcript.replace(/\s+$/, '') + '\n' + text : text;
       $('transcriptInput').value = state.transcript;
-      setAsrStatus(`转写完成（录音 ${(durationMs / 1000).toFixed(1)} 秒）`, 'ok');
+      setAsrStatus(`本地转写完成（${(durationMs / 1000).toFixed(1)} 秒 · ${res.model || 'whisper'}）`, 'ok');
       state.phase = 'reviewing';
+      // 录音结束后展开悬浮窗，让用户查看底稿与优化稿
+      await window.voicedesk.hudExpand(true);
       renderAll();
       await runOptimize();
     } else {
       state.phase = 'reviewing';
-      if (res && res.code === 'NOT_CONFIGURED') {
-        setAsrStatus('未配置语音转写服务：请到「设置」填写 Base URL / API Key / 转写模型，或直接手动输入文字', 'error');
+      await window.voicedesk.hudExpand(true);
+      const code = res && res.code;
+      if (code === 'NO_MODEL' || code === 'NO_ENGINE' || code === 'NO_FFMPEG') {
+        setAsrStatus('本地语音模型未就绪：' + ((res && res.error) || '请在设置中检查'), 'error');
       } else {
         setAsrStatus('转写失败：' + ((res && res.error) || '未知错误'), 'error');
       }
@@ -550,7 +518,7 @@
     renderOptimize();
     renderDispatch();
 
-    // 1) 专家匹配（仅 WorkBuddy 目标；本工具只支持 WorkBuddy，因此始终执行）
+    // 1) 专家匹配（仅 WorkBuddy；本工具只支持 WorkBuddy，因此始终执行）
     if (state.expertLocked === null) {
       try {
         const m = await window.voicedesk.expertsMatch({ text: raw });
@@ -558,18 +526,15 @@
         state.expertMatch = m;
         state.expertScore = typeof m.topScore === 'number' ? m.topScore : null;
         state.expertReason = m.topReason || '';
-        if (m.decision === 'auto' && m.selected) {
-          state.expert = m.selected;
-        } else {
-          state.expert = null;
-        }
+        if (m.decision === 'auto' && m.selected) state.expert = m.selected;
+        else state.expert = null;
       } catch (_) {
         if (token !== state.optimizeToken) return;
         state.expertMatch = null;
       }
     }
 
-    // 2) 提示词优化（LLM 优先，失败自动落本地模板）
+    // 2) 提示词优化（可选云端 LLM 优先，失败自动落本地安全模板）
     let res;
     try {
       res = await window.voicedesk.optimize({
@@ -606,7 +571,7 @@
     state.lastResult = null;
     state.dlp = res.dlp || [];
     state.phase = 'reviewing';
-    setAsrStatus(state.optimization.mode === 'llm' ? '提示词已由 AI 优化' : `提示词已由本地安全模板整理${res.fallbackReason ? '（' + res.fallbackReason + '）' : ''}`, state.optimization.mode === 'llm' ? 'ok' : '');
+    setAsrStatus(state.optimization.mode === 'llm' ? '提示词已由 AI 优化' : '提示词已由本地安全模板整理', state.optimization.mode === 'llm' ? 'ok' : '');
     renderAll();
     saveDraftNow();
   }
@@ -616,6 +581,7 @@
   async function addFiles(paths) {
     const valid = (paths || []).filter(Boolean).slice(0, 10);
     if (valid.length === 0) return;
+    await window.voicedesk.hudExpand(true);
     const placeholders = valid.map((p, i) => ({
       id: 'pending_' + Date.now() + '_' + i,
       name: String(p).split('/').pop(),
@@ -702,17 +668,14 @@
   }
 
   function closeConfirm() {
-    $('confirmModal').hidden = true;
+    $('confirmSheet').hidden = true;
   }
 
   async function onDispatchClick() {
     if (!canDispatch()) return;
     const findings = collectDlp();
-    if (findings.length > 0 && !state.redacted) {
-      showDlpConfirm(findings);
-    } else {
-      showDispatchConfirm(false);
-    }
+    if (findings.length > 0 && !state.redacted) showDlpConfirm(findings);
+    else showDispatchConfirm(false);
   }
 
   function showDlpConfirm(findings) {
@@ -729,7 +692,7 @@
     $('cfCancel').addEventListener('click', closeConfirm);
     $('cfRaw').addEventListener('click', () => { closeConfirm(); showDispatchConfirm(false); });
     $('cfRedact').addEventListener('click', () => { closeConfirm(); showDispatchConfirm(true); });
-    $('confirmModal').hidden = false;
+    $('confirmSheet').hidden = false;
   }
 
   async function showDispatchConfirm(redacted) {
@@ -754,7 +717,7 @@
     $('confirmFoot').innerHTML = `<button class="ghost-btn" id="cfCancel">取消</button><div class="spacer"></div><button class="primary-btn" id="cfOk">确认预填（不自动发送）</button>`;
     $('cfCancel').addEventListener('click', closeConfirm);
     $('cfOk').addEventListener('click', () => { closeConfirm(); confirmDispatch({ redacted }); });
-    $('confirmModal').hidden = false;
+    $('confirmSheet').hidden = false;
   }
 
   async function confirmDispatch(opts) {
@@ -778,7 +741,7 @@
     if (res && res.ok) toast('已预填到 ' + target.label + '，请检查后手动发送');
   }
 
-  // ---------------- 草稿 ----------------
+  // ---------------- 草稿（静默自动保存，不占 UI） ----------------
 
   function currentDraft() {
     return {
@@ -806,11 +769,7 @@
   function saveDraftNow() {
     if (!state.transcript.trim() && !state.optimized.trim()) return;
     if (!state.draftId) { state.draftId = 'd_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6); state.draftCreatedAt = Date.now(); }
-    const draft = currentDraft();
-    window.voicedesk.draftsSave(draft).then((list) => {
-      state.drafts = Array.isArray(list) ? list : state.drafts;
-      renderDrafts();
-    }).catch(() => { /* ignore */ });
+    window.voicedesk.draftsSave(currentDraft()).catch(() => { /* ignore */ });
   }
 
   function scheduleSaveDraft() {
@@ -818,48 +777,12 @@
     state.draftTimer = setTimeout(saveDraftNow, 700);
   }
 
-  function loadDraft(draft) {
-    if (!draft) return;
-    state.draftId = draft.id;
-    state.draftCreatedAt = draft.createdAt || Date.now();
-    state.transcript = draft.transcript || '';
-    $('transcriptInput').value = state.transcript;
-    state.optimized = draft.optimized || '';
-    $('optimizedInput').value = state.optimized;
-    state.optimization = draft.optimization || null;
-    state.manualEdited = Boolean(draft.manualEdited);
-    state.stale = false;
-    state.expert = draft.expert || null;
-    state.expertLocked = draft.expert ? 'manual' : null;
-    state.expertScore = null;
-    state.expertReason = draft.expert ? '已从草稿恢复' : '';
-    state.expertMatch = null;
-    state.files = Array.isArray(draft.files) ? draft.files.map((f) => Object.assign({}, f, { dlp: f.dlp || [] })) : [];
-    state.lastResult = draft.lastResult || null;
-    state.dlp = [];
-    state.redacted = false;
-    if (draft.targetId && state.targets.some((t) => t.id === draft.targetId)) {
-      state.targetId = draft.targetId;
-      window.voicedesk.settingsSet({ settings: { targetId: state.targetId } });
-    }
-    state.phase = 'reviewing';
-    setAsrStatus('已恢复草稿');
-    renderAll();
-  }
-
-  async function deleteDraft(id) {
-    const list = await window.voicedesk.draftsDelete(id);
-    state.drafts = Array.isArray(list) ? list : state.drafts;
-    if (state.draftId === id) { state.draftId = null; state.draftCreatedAt = 0; }
-    renderDrafts();
-    toast('草稿已删除');
-  }
-
   // ---------------- 设置 ----------------
 
   function applyInfo(info) {
     if (!info) return;
     state.settings = info.settings;
+    state.localAsr = info.localAsr || null;
     state.hasApiKey = info.hasApiKey;
     state.shortcutStatus = info.shortcutStatus || state.shortcutStatus;
     state.targets = info.targets || state.targets;
@@ -882,24 +805,37 @@
   function openSettings() {
     const s = state.settings || {};
     const ai = s.ai || {};
+    const la = s.localAsr || {};
+    const info = state.localAsr || { available: false, models: [] };
     $('inputShortcut').value = s.shortcut || '';
     $('inputBaseUrl').value = ai.baseUrl || '';
-    $('inputAsrModel').value = ai.asrModel || '';
-    $('inputAsrLang').value = ai.asrLanguage || 'zh';
     $('inputChatModel').value = ai.chatModel || '';
     $('inputMaxSec').value = s.maxRecordingSec || 300;
     $('inputApiKey').value = '';
     state.clearKeyFlag = false;
+
+    const models = info.models || [];
+    const curModel = la.modelPath || info.defaultModel || '';
+    $('inputModel').innerHTML = ['<option value="">自动选择（推荐）</option>'].concat(
+      models.map((m) => `<option value="${esc(m.path)}">${esc(m.name)}（${esc(fmtBytes(m.size))}）</option>`)
+    ).join('');
+    $('inputModel').value = models.some((m) => m.path === curModel) ? curModel : '';
+    $('inputModelPath').value = la.modelPath && !models.some((m) => m.path === la.modelPath) ? la.modelPath : '';
+    $('modelHint').textContent = info.available
+      ? `已检测到本机 whisper-cli + ffmpeg，共 ${models.length} 个可用模型；完全离线转写，无需 API Key。`
+      : '未检测到 whisper-cli 或 ffmpeg，请安装 whisper.cpp 与 ffmpeg 后重试。';
+    $('modelHint').className = 'hint' + (info.available && models.length > 0 ? '' : ' err');
+
     const sh = $('shortcutHint');
     sh.textContent = state.shortcutStatus.ok ? `当前已生效：${fmtShortcut(state.shortcutStatus.accelerator)}` : (state.shortcutStatus.error || '');
-    sh.className = 'form-hint' + (state.shortcutStatus.ok ? '' : ' err');
-    $('keyState').textContent = state.hasApiKey ? 'API Key 已保存（系统钥匙串加密，不回显）' : '尚未设置 API Key';
+    sh.className = 'hint' + (state.shortcutStatus.ok ? '' : ' err');
+    $('keyState').textContent = state.hasApiKey ? 'API Key 已保存（系统钥匙串加密，不回显）' : '尚未设置（不影响本地语音转写与模板优化）';
     $('targetInfo').innerHTML = state.targets.map((t) => `<div class="target-line ${t.installed ? '' : 'missing'}"><span class="dot"></span><span>${esc(t.label)}</span><span class="ver">${t.installed ? '已安装 v' + esc(t.version || '?') + ' · ' + esc(t.bundleId) : '未检测到'}</span></div>`).join('');
-    $('settingsModal').hidden = false;
+    $('settingsSheet').hidden = false;
   }
 
   function closeSettings() {
-    $('settingsModal').hidden = true;
+    $('settingsSheet').hidden = true;
   }
 
   function captureShortcut(e) {
@@ -909,7 +845,7 @@
     if (!e.metaKey && !e.ctrlKey && !e.altKey) {
       const sh = $('shortcutHint');
       sh.textContent = '请包含至少一个修饰键（⌘ / ⌃ / ⌥）';
-      sh.className = 'form-hint err';
+      sh.className = 'hint err';
       return;
     }
     const parts = [];
@@ -928,17 +864,21 @@
     $('inputShortcut').value = parts.join('+');
     const sh = $('shortcutHint');
     sh.textContent = '已录入，保存后生效（如与系统或其他应用冲突会提示）';
-    sh.className = 'form-hint';
+    sh.className = 'hint';
   }
 
   async function saveSettings() {
+    const chosenModel = $('inputModel').value.trim();
+    const customPath = $('inputModelPath').value.trim();
     const patch = {
       shortcut: ($('inputShortcut').value || '').trim() || (state.settings && state.settings.shortcut) || 'Alt+Space',
+      localAsr: {
+        modelPath: customPath || chosenModel,
+        lang: (state.settings && state.settings.localAsr && state.settings.localAsr.lang) || 'zh'
+      },
       ai: {
         baseUrl: $('inputBaseUrl').value.trim(),
         chatModel: $('inputChatModel').value.trim(),
-        asrModel: $('inputAsrModel').value.trim(),
-        asrLanguage: $('inputAsrLang').value.trim() || 'zh',
         timeoutMs: 5000
       },
       maxRecordingSec: Math.min(600, Math.max(30, parseInt($('inputMaxSec').value, 10) || 300))
@@ -963,6 +903,13 @@
       if (state.phase === 'recording') stopRecording(); else startRecording();
     });
 
+    $('btnToggle').addEventListener('click', async () => {
+      await window.voicedesk.hudExpand(!state.expanded);
+    });
+    window.voicedesk.onHudExpanded((payload) => {
+      setExpanded(payload && payload.expanded);
+    });
+
     window.voicedesk.onRecordingStart(() => { startRecording(); });
     window.voicedesk.onRecordingStop(() => { stopRecording(); });
     window.voicedesk.onRecordingError((payload) => {
@@ -971,9 +918,7 @@
 
     $('transcriptInput').addEventListener('input', (e) => {
       state.transcript = e.target.value;
-      if (!state.transcript.trim()) {
-        state.stale = false;
-      }
+      if (!state.transcript.trim()) state.stale = false;
       onSourceChanged();
       scheduleSaveDraft();
     });
@@ -1002,7 +947,8 @@
       state.draftCreatedAt = 0;
       $('transcriptInput').value = '';
       $('optimizedInput').value = '';
-      setAsrStatus('');
+      $('assumptions').innerHTML = '';
+      setAsrStatus('可直接编辑');
       renderAll();
     });
 
@@ -1042,20 +988,6 @@
 
     $('btnDispatch').addEventListener('click', () => { onDispatchClick(); });
 
-    $('draftList').addEventListener('click', (e) => {
-      const del = e.target.closest('[data-del-draft]');
-      if (del) {
-        e.stopPropagation();
-        deleteDraft(del.getAttribute('data-del-draft'));
-        return;
-      }
-      const item = e.target.closest('[data-draft-id]');
-      if (item) {
-        const d = state.drafts.find((x) => x.id === item.getAttribute('data-draft-id'));
-        if (d) loadDraft(d);
-      }
-    });
-
     $('targetSelect').addEventListener('change', async (e) => {
       const next = e.target.value;
       if (next === state.targetId) return;
@@ -1065,17 +997,6 @@
       if (state.transcript.trim() && state.optimized) {
         state.stale = true;
         if (!state.manualEdited) runOptimize(); else renderAll();
-      }
-    });
-
-    $('btnRefreshCatalog').addEventListener('click', async () => {
-      try {
-        const res = await window.voicedesk.catalogRefresh();
-        await loadCatalog();
-        toast(`已扫描到 ${res.count} 位专家（来源：${res.source === 'local' ? '本机 WorkBuddy 专家目录' : '内置通用专家表'}）`);
-        renderExpert();
-      } catch (err) {
-        toast('刷新专家目录失败');
       }
     });
 
@@ -1121,8 +1042,8 @@
     // 键盘：Esc 取消录音 / 关闭弹窗
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (!$('confirmModal').hidden) { closeConfirm(); return; }
-      if (!$('settingsModal').hidden) { closeSettings(); return; }
+      if (!$('confirmSheet').hidden) { closeConfirm(); return; }
+      if (!$('settingsSheet').hidden) { closeSettings(); return; }
       if (state.phase === 'recording') {
         e.preventDefault();
         stopRecording({ discard: true });
@@ -1147,11 +1068,8 @@
       toast('加载设置失败');
     }
     await loadCatalog();
-    try {
-      const list = await window.voicedesk.draftsList();
-      state.drafts = Array.isArray(list) ? list : [];
-    } catch (_) { /* ignore */ }
     state.phase = 'reviewing';
+    setExpanded(false);
     renderAll();
   }
 

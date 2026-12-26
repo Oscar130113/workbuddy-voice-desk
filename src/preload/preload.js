@@ -40,7 +40,9 @@ contextBridge.exposeInMainWorld('voicedesk', {
   draftsSave: (draft) => ipcRenderer.invoke('drafts:save', draft),
   draftsDelete: (id) => ipcRenderer.invoke('drafts:delete', id),
 
-  // 窗口
+  // 窗口与本地 ASR 探测
+  hudExpand: (expanded) => ipcRenderer.invoke('hud:expand', { expanded }),
+  asrDetect: () => ipcRenderer.invoke('asr:detect'),
   windowHide: () => ipcRenderer.invoke('window:hide'),
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
 
@@ -48,11 +50,10 @@ contextBridge.exposeInMainWorld('voicedesk', {
   onRecordingStart: subscribe('recording:start-request'),
   onRecordingStop: subscribe('recording:stop-request'),
   onRecordingError: subscribe('recording:error'),
-  onCapsuleState: subscribe('capsule:state'),
+  onHudExpanded: subscribe('hud:expanded'),
 
   // 渲染进程 → 主进程事件
   notifyRecordingStarted: (payload) => ipcRenderer.send('recording:started', payload),
   notifyRecordingFailed: (payload) => ipcRenderer.send('recording:failed', payload),
-  notifyRecordingCancelled: () => ipcRenderer.send('recording:cancelled'),
-  capsuleStop: () => ipcRenderer.send('capsule:stop')
+  notifyRecordingCancelled: () => ipcRenderer.send('recording:cancelled')
 });

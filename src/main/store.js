@@ -12,6 +12,10 @@ const { app, safeStorage } = require('electron');
 const DEFAULT_SETTINGS = {
   shortcut: 'Alt+Space',
   targetId: 'workbuddy_cn',
+  localAsr: {
+    modelPath: '',
+    lang: 'zh'
+  },
   ai: {
     baseUrl: '',
     chatModel: '',
@@ -52,9 +56,11 @@ function writeJson(name, data) {
 function loadSettings() {
   const saved = readJson('settings.json', {});
   const ai = Object.assign({}, DEFAULT_SETTINGS.ai, (saved && saved.ai) || {});
+  const localAsr = Object.assign({}, DEFAULT_SETTINGS.localAsr, (saved && saved.localAsr) || {});
   return {
     shortcut: saved.shortcut || DEFAULT_SETTINGS.shortcut,
     targetId: saved.targetId || DEFAULT_SETTINGS.targetId,
+    localAsr,
     ai,
     maxRecordingSec: saved.maxRecordingSec || DEFAULT_SETTINGS.maxRecordingSec
   };
@@ -63,6 +69,7 @@ function loadSettings() {
 function saveSettings(patch) {
   const cur = loadSettings();
   const next = Object.assign({}, cur, patch, {
+    localAsr: Object.assign({}, cur.localAsr, (patch && patch.localAsr) || {}),
     ai: Object.assign({}, cur.ai, (patch && patch.ai) || {})
   });
   // 防误传：apiKey 不写进 settings.json

@@ -3,204 +3,126 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:;" />
-  <title>VoiceDesk 语音办公助手</title>
+  <title>VoiceDesk</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="titlebar">
-    <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <div class="hud" id="hud">
+    <!-- 常驻顶栏：收起时只显示这一条 -->
+    <header class="hud-bar" id="hudBar">
+      <button id="btnRecord" class="rec-btn" aria-label="开始或停止录音" title="开始 / 停止录音">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
           <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"></path>
           <line x1="12" y1="18" x2="12" y2="21"></line>
           <line x1="8.5" y1="21" x2="15.5" y2="21"></line>
         </svg>
+      </button>
+      <div class="hud-meta">
+        <div class="hud-title" id="hudTitle">语音办公</div>
+        <div class="hud-sub" id="hudSub"><kbd id="shortcutLabel">⌥ Space</kbd> 录音 · 本地转写</div>
       </div>
-      <div class="brand-text">
-        <strong>VoiceDesk</strong>
-        <span>语音办公助手 · 仅支持 WorkBuddy 国内版 / 国际版</span>
+      <div class="hud-right">
+        <span class="rec-pill" id="recPill" hidden><span class="rec-dot"></span><span id="recordTimer">00:00</span></span>
+        <button id="btnToggle" class="mini-btn" title="展开 / 收起" aria-label="展开或收起">▾</button>
       </div>
-    </div>
-    <div class="titlebar-right">
-      <label class="target-picker" title="选择要预填到的 WorkBuddy 版本">
+    </header>
+
+    <!-- 展开区 -->
+    <section class="hud-body" id="hudBody" hidden>
+      <div class="bar-row">
         <span class="target-dot" id="targetDot"></span>
         <select id="targetSelect" aria-label="目标 WorkBuddy 版本"></select>
-      </label>
-      <button class="icon-btn" id="btnRefreshCatalog" title="重新扫描本机 WorkBuddy 专家目录" aria-label="刷新专家目录">⟳</button>
-      <button class="icon-btn" id="btnSettings" title="设置" aria-label="设置">⚙</button>
-    </div>
-  </header>
+        <span class="engine-badge" id="engineBadge">本地 Whisper</span>
+        <button id="btnSettings" class="mini-btn" title="设置" aria-label="设置">⚙</button>
+      </div>
 
-  <main class="layout">
-    <section class="workspace">
-      <!-- 录音 -->
-      <section class="card record-card" id="recordCard">
-        <div class="record-left">
-          <button id="btnRecord" class="record-btn" aria-label="开始或停止录音" title="开始 / 停止录音">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
-              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"></path>
-              <line x1="12" y1="18" x2="12" y2="21"></line>
-              <line x1="8.5" y1="21" x2="15.5" y2="21"></line>
-            </svg>
-          </button>
-          <div class="record-meta">
-            <div class="record-title" id="recordTitle">按下快捷键，随时开口说</div>
-            <div class="record-sub">
-              <kbd id="shortcutLabel">⌥ Space</kbd> 开始 / 停止录音
-              <span class="dot-sep">·</span>
-              <kbd>Esc</kbd> 取消本次录音
-            </div>
-          </div>
-        </div>
-        <div class="record-right">
-          <div class="timer" id="recordTimer">00:00</div>
-          <div class="rec-indicator" id="recIndicator" hidden><span class="rec-dot"></span>REC</div>
-        </div>
-      </section>
+      <div class="dropzone" id="dropzone">
+        <span>把文件拖到这里作为上下文</span>
+        <button class="link-btn" id="btnPickFiles" type="button">选择文件</button>
+      </div>
+      <div class="file-list" id="fileList"></div>
 
-      <!-- 1 语音底稿 -->
-      <section class="card">
-        <div class="card-head">
-          <h2><span class="step">1</span>语音底稿</h2>
-          <span class="hint" id="transcriptMeta">可直接编辑，或手动输入文字</span>
+      <div class="field">
+        <div class="field-head">
+          <span>语音底稿</span>
+          <span class="head-actions">
+            <button class="link-btn" id="btnReoptimize" type="button" title="重新优化提示词">重新优化</button>
+            <button class="link-btn" id="btnClearTranscript" type="button" title="清空底稿与优化稿">清空</button>
+          </span>
         </div>
-        <textarea id="transcriptInput" rows="3" placeholder="按快捷键说话后，转写文字会出现在这里；也可以直接输入或修改…" spellcheck="false"></textarea>
-        <div class="row-between">
-          <div class="status-inline" id="asrStatus" aria-live="polite"></div>
-          <button class="ghost-btn" id="btnClearTranscript">清空</button>
-        </div>
-      </section>
+        <textarea id="transcriptInput" rows="3" placeholder="按快捷键说话，或点击左侧麦克风…" spellcheck="false"></textarea>
+        <div class="status-inline" id="asrStatus">可直接编辑</div>
+      </div>
 
-      <!-- 2 文件 -->
-      <section class="card">
-        <div class="card-head">
-          <h2><span class="step">2</span>文件（可选）</h2>
-          <span class="hint">拖入后仅暂存为上下文，不会自动发送</span>
+      <div class="field">
+        <div class="field-head">
+          <span>优化后提示词</span>
+          <span class="badge" id="optimizeBadge">等待输入</span>
         </div>
-        <div class="dropzone" id="dropzone">
-          <div class="dropzone-icon" aria-hidden="true">＋</div>
-          <div class="dropzone-main">把文件拖到这里，或 <button class="link-btn" id="btnPickFiles" type="button">点击选择</button></div>
-          <div class="dropzone-sub">支持 TXT / MD / CSV / JSON / 代码 / PDF / DOCX / XLSX，单文件 ≤ 50MB；可执行文件、宏文档、旧版 Office、压缩包会被拒绝</div>
-        </div>
-        <div class="file-list" id="fileList"></div>
-      </section>
-
-      <!-- 3 提示词优化 -->
-      <section class="card">
-        <div class="card-head">
-          <h2><span class="step">3</span>提示词优化 <span class="badge" id="optimizeBadge">等待输入</span></h2>
-          <div class="head-actions">
-            <button class="ghost-btn" id="btnReoptimize" disabled>重新优化</button>
-          </div>
-        </div>
-        <div class="optimize-grid">
-          <div class="pane">
-            <div class="pane-head"><span>语音原文（底稿）</span><span class="pane-sub" id="rawLen">0 字</span></div>
-            <div class="raw-view" id="rawView" aria-live="polite">—</div>
-          </div>
-          <div class="pane">
-            <div class="pane-head"><span>优化后提示词（可编辑）</span><span class="pane-sub" id="optState"></span></div>
-            <textarea id="optimizedInput" rows="11" placeholder="完成录音或输入底稿后，这里会自动生成优化后的提示词…" spellcheck="false"></textarea>
-          </div>
-        </div>
+        <textarea id="optimizedInput" rows="7" placeholder="发送前会自动整理成清晰指令…" spellcheck="false"></textarea>
         <div class="tags-row" id="changeTags"></div>
         <div class="assumptions" id="assumptions"></div>
-        <div class="stale-banner" id="staleBanner" hidden>
-          底稿或附件已变化，当前优化稿可能已过期。请点击「重新优化」后再发送。
-        </div>
-      </section>
+        <div class="stale-banner" id="staleBanner" hidden>底稿或附件已变化，请点「重新优化」</div>
+      </div>
 
-      <!-- 4 专家匹配 -->
-      <section class="card">
-        <div class="card-head">
-          <h2><span class="step">4</span>专家匹配 <span class="badge badge-wb">仅 WorkBuddy</span></h2>
-          <div class="head-actions">
-            <select id="expertSelect" class="small-select" aria-label="手动选择专家">
-              <option value="">手动选择专家…</option>
-            </select>
-          </div>
-        </div>
+      <div class="expert-wrap">
+        <select id="expertSelect" aria-label="手动选择专家"><option value="">手动选择专家…</option></select>
         <div id="expertArea"></div>
-        <div class="expert-note">说明：WorkBuddy 公开接口暂不支持外部程序指定专家，本工具只做「推荐 + 提示」。实际请在 WorkBuddy 输入框中手动召唤或切换对应专家。</div>
-      </section>
+      </div>
 
-      <!-- 5 发送 -->
-      <section class="card dispatch-card">
-        <div class="dispatch-info" id="dispatchInfo">完成录音并生成优化稿后，可预填到 WorkBuddy。</div>
-        <div class="dispatch-actions">
-          <button class="primary-btn" id="btnDispatch" disabled>预填到 WorkBuddy（需手动发送）</button>
-        </div>
-        <div class="result-banner" id="resultBanner" hidden></div>
-      </section>
+      <button class="primary-btn" id="btnDispatch" disabled>预填到 WorkBuddy（需手动发送）</button>
+      <div class="result-banner" id="resultBanner" hidden></div>
     </section>
+  </div>
 
-    <aside class="sidebar">
-      <section class="card side-card">
-        <div class="card-head"><h2>草稿箱</h2><span class="hint" id="draftCount"></span></div>
-        <div id="draftList" class="draft-list"></div>
-      </section>
-      <section class="card side-card">
-        <div class="card-head"><h2>怎么用</h2></div>
-        <ol class="tips">
-          <li>按 <kbd id="shortcutLabel2">⌥ Space</kbd> 开始说话，再按一次停止并转写。</li>
-          <li>把文件拖进来（可选），默认只作为上下文，不会自动发送。</li>
-          <li>检查「原文 / 优化稿」对照，可直接修改优化稿。</li>
-          <li>确认推荐的专家（仅 WorkBuddy 支持，需在 WorkBuddy 内手动选择）。</li>
-          <li>点击「预填到 WorkBuddy」，到 WorkBuddy 检查后手动点击发送。</li>
-        </ol>
-        <div class="side-foot">本工具不会自动发送消息，也不会声称「已发送 / 已完成」。</div>
-      </section>
-    </aside>
-  </main>
-
-  <!-- 设置弹窗 -->
-  <div class="modal-mask" id="settingsModal" hidden>
-    <div class="modal" role="dialog" aria-modal="true" aria-label="设置">
-      <div class="modal-head"><h2>设置</h2><button class="icon-btn" id="btnCloseSettings" aria-label="关闭">✕</button></div>
-      <div class="modal-body">
-        <div class="form-row">
-          <label for="inputShortcut">全局快捷键</label>
-          <input id="inputShortcut" readonly placeholder="点击后按下组合键（需包含修饰键）" />
-          <div class="form-hint" id="shortcutHint"></div>
-        </div>
-        <div class="form-row">
-          <label>目标 WorkBuddy</label>
-          <div id="targetInfo" class="target-info"></div>
-        </div>
-        <h3>云端能力（OpenAI 兼容接口）</h3>
-        <div class="form-grid">
-          <label>Base URL<input id="inputBaseUrl" placeholder="https://api.openai.com/v1" spellcheck="false" /></label>
-          <label>API Key<input id="inputApiKey" type="password" placeholder="留空表示不修改；已保存的密钥不会回显" autocomplete="off" /></label>
-          <label>转写模型<input id="inputAsrModel" placeholder="如 whisper-1" spellcheck="false" /></label>
-          <label>转写语言<input id="inputAsrLang" placeholder="zh" spellcheck="false" /></label>
-          <label>优化模型<input id="inputChatModel" placeholder="如 gpt-4o-mini" spellcheck="false" /></label>
-          <label>录音时长上限（秒）<input id="inputMaxSec" type="number" min="30" max="600" step="10" /></label>
-        </div>
-        <div class="form-hint" id="keyState"></div>
-        <div class="form-hint">未配置时：语音无法自动转写（可手动输入文字）；提示词优化自动使用本地安全模板兜底，不会阻断流程。</div>
+  <!-- 设置层 -->
+  <div class="sheet" id="settingsSheet" hidden>
+    <div class="sheet-head"><strong>设置</strong><button class="mini-btn" id="btnCloseSettings" aria-label="关闭">✕</button></div>
+    <div class="sheet-body">
+      <div class="form-row">
+        <label>全局快捷键</label>
+        <input id="inputShortcut" readonly placeholder="点击后按下组合键（需含修饰键）" />
+        <div class="hint" id="shortcutHint"></div>
       </div>
-      <div class="modal-foot">
-        <button class="ghost-btn" id="btnClearKey">清除已存密钥</button>
-        <div class="spacer"></div>
-        <button class="ghost-btn" id="btnCancelSettings">取消</button>
-        <button class="primary-btn" id="btnSaveSettings">保存设置</button>
+      <div class="form-row">
+        <label>本地语音模型（whisper.cpp）</label>
+        <select id="inputModel"></select>
+        <div class="hint" id="modelHint"></div>
       </div>
+      <div class="form-row">
+        <label>自定义模型路径（可选）</label>
+        <input id="inputModelPath" placeholder="留空使用自动探测到的模型" spellcheck="false" />
+      </div>
+      <div class="form-row">
+        <label>已检测的目标 WorkBuddy</label>
+        <div id="targetInfo" class="target-info"></div>
+      </div>
+      <details class="advanced">
+        <summary>进阶：云端提示词优化（可选，默认关闭）</summary>
+        <div class="form-row"><label>Base URL（OpenAI 兼容）</label><input id="inputBaseUrl" placeholder="https://api.openai.com/v1" spellcheck="false" /></div>
+        <div class="form-row"><label>API Key（系统钥匙串加密）</label><input id="inputApiKey" type="password" placeholder="留空表示不修改" autocomplete="off" /></div>
+        <div class="form-row"><label>优化模型</label><input id="inputChatModel" placeholder="如 gpt-4o-mini" spellcheck="false" /></div>
+        <div class="form-row"><label>录音时长上限（秒）</label><input id="inputMaxSec" type="number" min="30" max="600" step="10" /></div>
+        <div class="hint" id="keyState"></div>
+      </details>
+    </div>
+    <div class="sheet-foot">
+      <button class="ghost-btn" id="btnClearKey">清除密钥</button>
+      <div class="spacer"></div>
+      <button class="ghost-btn" id="btnCancelSettings">取消</button>
+      <button class="primary-btn" id="btnSaveSettings">保存</button>
     </div>
   </div>
 
-  <!-- 发送确认弹窗 -->
-  <div class="modal-mask" id="confirmModal" hidden>
-    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
-      <div class="modal-head"><h2 id="confirmTitle">发送前确认</h2></div>
-      <div class="modal-body" id="confirmBody"></div>
-      <div class="modal-foot" id="confirmFoot"></div>
-    </div>
+  <!-- 确认层 -->
+  <div class="sheet" id="confirmSheet" hidden>
+    <div class="sheet-head"><strong id="confirmTitle">发送前确认</strong></div>
+    <div class="sheet-body" id="confirmBody"></div>
+    <div class="sheet-foot" id="confirmFoot"></div>
   </div>
 
   <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
-
   <script src="app.js"></script>
 </body>
 </html>

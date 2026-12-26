@@ -1,8 +1,8 @@
 {
   "name": "workbuddy-voice-desk",
   "productName": "VoiceDesk",
-  "version": "0.1.0",
-  "description": "语音办公桌面助手：全局快捷键录音转写、文件拖拽解析、发送前提示词自动优化、WorkBuddy 专家匹配与预填（仅支持 WorkBuddy 国内版与国际版）",
+  "version": "0.2.0",
+  "description": "右上角单悬浮窗语音办公助手：本机 whisper.cpp 离线转写、文件拖拽解析、发送前提示词自动优化、WorkBuddy 专家匹配与预填（仅支持 WorkBuddy 国内版与国际版）",
   "main": "src/main/main.js",
   "author": "Oscar Huang",
   "license": "MIT",
