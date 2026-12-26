@@ -61,7 +61,7 @@
 
 ### 方式一：下载打包好的安装包（推荐）
 
-前往本仓库的 **Releases** 页面下载最新版本：
+前往 [Releases v0.1.0](https://github.com/Oscar130113/workbuddy-voice-desk/releases/tag/v0.1.0) 下载：
 
 - `VoiceDesk-0.1.0-arm64.dmg`（macOS Apple Silicon 安装镜像）
 - `VoiceDesk-0.1.0-arm64-mac.zip`（压缩包）
